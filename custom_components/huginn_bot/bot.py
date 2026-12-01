@@ -1,0 +1,120 @@
+"""Polling and event translation for a configured Huginn bot."""
+
+import asyncio
+import logging
+from collections import OrderedDict
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+
+from .api import HuginnAuthError, HuginnClient, HuginnError
+from .const import DEDUPLICATION_SIZE, EVENT_COMMAND, EVENT_TEXT, MAX_BACKOFF
+
+_LOGGER = logging.getLogger(__name__)
+
+
+@dataclass
+class HuginnBot:
+    """Runtime state owned by one config entry."""
+
+    hass: HomeAssistant
+    entry: ConfigEntry
+    client: HuginnClient
+    identity: dict[str, Any]
+    allowed_chat_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
+
+    async def async_send_message(
+        self, chat_ids: list[str], message: str, title: str | None = None
+    ) -> None:
+        """Send only to allowed chats, validating all targets before sending."""
+        if not chat_ids or any(chat not in self.allowed_chat_ids for chat in chat_ids):
+            raise ServiceValidationError("Choose one or more allowed Huginn chats")
+        text = f"{title}\n\n{message}" if title else message
+        try:
+            for chat_id in dict.fromkeys(chat_ids):
+                await self.client.send_message(chat_id, text)
+        except HuginnAuthError:
+            self.entry.async_start_reauth(self.hass)
+            raise HomeAssistantError("Huginn Bot API authentication failed") from None
+        except HuginnError:
+            # A timed-out POST may have succeeded. Never retry it automatically.
+            raise HomeAssistantError("Huginn Bot API could not send the message") from None
+
+    def _handle_event(self, event: dict[str, Any]) -> None:
+        if event.get("type") != "message" or not isinstance(event.get("data"), dict):
+            return
+        message = event["data"]
+        chat_id, sender, text = (
+            message.get("chat_id"),
+            message.get("from"),
+            message.get("text"),
+        )
+        if (
+            not isinstance(chat_id, str)
+            or chat_id not in self.allowed_chat_ids
+            or not isinstance(sender, str)
+            or not sender
+            or sender == self.identity["username"]
+            or message.get("send_error")
+            or not isinstance(text, str)
+            or not text.strip()
+        ):
+            return
+        message_id = message.get("msg_id")
+        if isinstance(message_id, str) and message_id:
+            key = (chat_id, message_id)
+            if key in self._seen:
+                return
+            self._seen[key] = None
+            if len(self._seen) > DEDUPLICATION_SIZE:
+                self._seen.popitem(last=False)
+        data = {
+            "config_entry_id": self.entry.entry_id,
+            "chat_id": chat_id,
+            "user_id": sender,
+            "message_id": message_id if isinstance(message_id, str) else None,
+            "text": text,
+        }
+        # Explicit fields only: files can include decryption keys and local paths.
+        words = text.split()
+        if words[0].startswith("/"):
+            command, separator, bot_name = words[0].partition("@")
+            if separator and bot_name != self.identity["username"]:
+                return
+            data.update(command=command, args=words[1:])
+            self.hass.bus.async_fire(EVENT_COMMAND, data)
+        else:
+            self.hass.bus.async_fire(EVENT_TEXT, data)
+
+    async def async_poll(self) -> None:
+        """Poll until unloaded; back off on outages and request reauth on 401."""
+        delay = 1
+        unavailable = False
+        while True:
+            try:
+                event = await self.client.get_update()
+            except HuginnAuthError:
+                self.entry.async_start_reauth(self.hass)
+                return
+            except HuginnError:
+                if not unavailable:
+                    _LOGGER.warning("Huginn Bot API is unavailable; reconnecting")
+                    unavailable = True
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, MAX_BACKOFF)
+                continue
+            if unavailable:
+                _LOGGER.info("Huginn Bot API connection restored")
+                unavailable = False
+            delay = 1
+            if event is not None:
+                self._handle_event(event)
+
+
+type HuginnConfigEntry = ConfigEntry[HuginnBot]

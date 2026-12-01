@@ -1,0 +1,55 @@
+{
+  "title": "Huginn Bot",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Подключение Huginn",
+        "description": "Используйте отдельный экземпляр Huginn Bot API для Home Assistant. Для личного чата укажите login:signature, для группы — UUID.",
+        "data": {
+          "url": "Адрес Huginn Bot API",
+          "api_key": "Токен Bot API",
+          "allowed_chat_ids": "Разрешённые чаты"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Обновление токена Huginn",
+        "data": {
+          "url": "Адрес Huginn Bot API",
+          "api_key": "Токен Bot API"
+        }
+      },
+      "reconfigure": {
+        "title": "Настройка подключения Huginn",
+        "data": {
+          "url": "Адрес Huginn Bot API",
+          "api_key": "Токен Bot API"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Не удалось подключиться к Huginn Bot API.",
+      "invalid_auth": "Bot API отклонил токен.",
+      "invalid_config": "Укажите URL http(s) без токена и хотя бы один непустой ID чата."
+    },
+    "abort": {
+      "already_configured": "Этот бот уже подключён.",
+      "wrong_account": "Указанный адрес принадлежит другому боту. Добавьте его отдельно.",
+      "reauth_successful": "Токен обновлён.",
+      "reconfigure_successful": "Подключение обновлено."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Разрешённые чаты",
+        "description": "Список определяет, куда можно отправлять сообщения и откуда принимать команды. Все участники разрешённой группы могут запускать автоматизации.",
+        "data": {
+          "allowed_chat_ids": "Разрешённые чаты"
+        }
+      }
+    },
+    "error": {
+      "invalid_chats": "Добавьте хотя бы один непустой ID чата."
+    }
+  }
+}

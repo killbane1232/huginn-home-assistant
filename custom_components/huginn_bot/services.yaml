@@ -1,0 +1,28 @@
+send_message:
+  name: Send message
+  description: Store a text message in Huginn for delivery to allowed chats.
+  fields:
+    config_entry_id:
+      name: Bot
+      description: Required when several Huginn bots are loaded.
+      selector:
+        config_entry:
+          integration: huginn_bot
+    chat_id:
+      name: Chats
+      description: Allowed chat IDs. If omitted, sends to all allowed chats of the selected bot.
+      example: ["alice:signature-key"]
+      selector:
+        text:
+          multiple: true
+    message:
+      name: Message
+      required: true
+      selector:
+        text:
+          multiline: true
+    title:
+      name: Title
+      description: Optional plain text heading.
+      selector:
+        text:

@@ -1,0 +1,15 @@
+services:
+  huginn-bot-api:
+    image: ${BOT_API_IMAGE:-ghcr.io/killbane1232/huginn-bot-api:latest}
+    restart: unless-stopped
+    environment:
+      BOT_API_TOKEN: ${BOT_API_TOKEN:?set BOT_API_TOKEN}
+      HUGINN_USERNAME: ${HUGINN_USERNAME:?set HUGINN_USERNAME}
+      MUNINN_ADDR: ${MUNINN_ADDR:?set MUNINN_ADDR}
+    ports:
+      - "${BOT_API_PORT:-8081}:8081"
+    volumes:
+      - huginn-ha-data:/app/data
+
+volumes:
+  huginn-ha-data:

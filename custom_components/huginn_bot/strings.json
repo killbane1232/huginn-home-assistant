@@ -1,0 +1,55 @@
+{
+  "title": "Huginn Bot",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Huginn",
+        "description": "Use a dedicated Huginn Bot API instance for Home Assistant. Enter login:signature for a direct chat or a group UUID.",
+        "data": {
+          "url": "Huginn Bot API URL",
+          "api_key": "Bot API token",
+          "allowed_chat_ids": "Allowed chat IDs"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Update Huginn credentials",
+        "data": {
+          "url": "Huginn Bot API URL",
+          "api_key": "Bot API token"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Huginn",
+        "data": {
+          "url": "Huginn Bot API URL",
+          "api_key": "Bot API token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to Huginn Bot API.",
+      "invalid_auth": "The Bot API rejected the token.",
+      "invalid_config": "Enter an HTTP(S) URL without credentials and at least one nonempty chat ID."
+    },
+    "abort": {
+      "already_configured": "This bot is already configured.",
+      "wrong_account": "This endpoint belongs to a different bot. Add it as a new integration.",
+      "reauth_successful": "Credentials updated.",
+      "reconfigure_successful": "Connection updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Allowed chats",
+        "description": "Only these chats can receive notifications and trigger automations. Every member of an allowed group can send commands.",
+        "data": {
+          "allowed_chat_ids": "Allowed chat IDs"
+        }
+      }
+    },
+    "error": {
+      "invalid_chats": "Add at least one nonempty chat ID."
+    }
+  }
+}
