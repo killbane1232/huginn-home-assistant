@@ -15,7 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import HuginnAuthError, HuginnClient, HuginnError
-from .bot import HuginnBot, HuginnConfigEntry
+from .bot import HuginnBot, HuginnConfigEntry, is_rns_upgrade, matches_bot
 from .const import CONF_ALLOWED_CHAT_IDS, DOMAIN, SERVICE_SEND_MESSAGE
 
 PLATFORMS = [Platform.NOTIFY]
@@ -67,7 +67,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HuginnConfigEntry) -> bo
         raise ConfigEntryAuthFailed("Huginn Bot API authentication failed") from err
     except HuginnError as err:
         raise ConfigEntryNotReady("Cannot connect to Huginn Bot API") from err
-    if identity["id"] != entry.unique_id:
+    if is_rns_upgrade(entry, identity):
+        raise ConfigEntryError(translation_domain=DOMAIN, translation_key="confirm_rns")
+    if not matches_bot(entry, identity):
         raise ConfigEntryError("The endpoint now belongs to a different Huginn bot")
     entry.runtime_data = bot = HuginnBot(
         hass,

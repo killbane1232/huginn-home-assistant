@@ -6,7 +6,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .bot import HuginnBot, HuginnConfigEntry
-from .const import DOMAIN
+from .const import CONF_LEGACY_PEER_ID, DOMAIN
 
 
 async def async_setup_entry(
@@ -27,10 +27,12 @@ class HuginnNotify(NotifyEntity):
     def __init__(self, bot: HuginnBot, chat_id: str) -> None:
         self._bot = bot
         self._chat_id = chat_id
-        self._attr_unique_id = f"{bot.identity['id']}_{chat_id}"
+        # Preserve existing device and entity registry links across the RNS upgrade.
+        registry_id = bot.entry.data.get(CONF_LEGACY_PEER_ID, bot.identity["id"])
+        self._attr_unique_id = f"{registry_id}_{chat_id}"
         self._attr_name = chat_id
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, bot.identity["id"])},
+            identifiers={(DOMAIN, registry_id)},
             name=f"Huginn {bot.identity['username']}",
             manufacturer="Huginn",
             model="Bot API",

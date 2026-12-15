@@ -7,7 +7,7 @@
 и команды через long polling и отправляет сообщения из автоматизаций.
 
 ```text
-Home Assistant → Huginn Bot API → ядро Huginn ↔ Muninn / пиры Huginn
+Home Assistant → REST API бота → ядро Huginn ↔ RNS ↔ Muninn и пиры Huginn
 ```
 
 Возможности:
@@ -32,16 +32,26 @@ Home Assistant → Huginn Bot API → ядро Huginn ↔ Muninn / пиры Hugi
 Другие боты должны использовать свои экземпляры Bot API.
 
 Если Bot API уже запущен отдельно для HA, переходите к установке интеграции.
-Пример запуска опубликованного образа:
+Используйте образ с поддержкой RNS. Скопируйте из журнала Muninn его адрес
+`rns://` с 32 шестнадцатеричными цифрами. Адрес TCP-узла для входа в сеть
+Reticulum задаётся отдельно. Для узла на Docker-хосте в примере указан
+`host.docker.internal`.
+
+Для запуска в Docker выполните следующие команды.
 
 ```bash
 cd examples
 cp .env.example .env
-# В .env задайте BOT_API_TOKEN, HUGINN_USERNAME и MUNINN_ADDR.
+mkdir -p rns
+cp rns-tcp.config rns/config
+# В .env задайте BOT_API_TOKEN, HUGINN_USERNAME и MUNINN_ADDR=rns://…
+# Проверьте target_host и target_port в rns/config.
 docker compose up -d
 ```
 
-Идентичность и история сохраняются в volume `huginn-ha-data`.
+Compose монтирует `examples/rns` в `/app/data/rns` для конфигурации и состояния
+Reticulum. Выделите боту отдельный каталог с правом записи. Сохраняйте его при
+обновлениях вместе с volume `huginn-ha-data`, где лежат идентичность и история.
 Адрес API из Home Assistant: `http://<адрес-хоста-Docker>:8081`.
 `localhost` подходит только если HA и API действительно доступны в одном
 сетевом пространстве; внутри контейнера он указывает на сам контейнер HA.
@@ -76,9 +86,13 @@ cp -R custom_components/huginn_bot /path/to/ha-config/custom_components/
 4. Для личного чата используйте стабильный `login:signature`, для группы — UUID
    из Bot API. Это строки, а не числовые Telegram chat ID.
 
-Узнать ID можно без чтения очереди событий:
+Для первого сообщения запросите у собеседника его полный ключ. Список
+`/peers` ограничен известными боту контактами и сначала может быть пустым.
+Самого бота можно добавить по `peer_key` из `/me`.
+Узнать ID можно без чтения очереди событий.
 
 ```bash
+curl -H "Authorization: Bearer $BOT_API_TOKEN" "$BOT_API_URL/api/v1/me"
 curl -H "Authorization: Bearer $BOT_API_TOKEN" "$BOT_API_URL/api/v1/peers"
 curl -H "Authorization: Bearer $BOT_API_TOKEN" "$BOT_API_URL/api/v1/groups"
 ```
@@ -91,6 +105,19 @@ curl -H "Authorization: Bearer $BOT_API_TOKEN" "$BOT_API_URL/api/v1/groups"
 Кнопка **Настроить** меняет разрешённые чаты и перезагружает интеграцию.
 Пункт **Перенастроить** меняет адрес/токен с проверкой, что это тот же бот.
 При смене идентичности/БД добавьте новую интеграцию.
+
+### Переход на RNS с сохранением настроек
+
+Сохраните базу бота и каталог `huginn.db.rns`. Если у прежнего устройства был
+UUID, после обновления Bot API используйте **Перенастроить** у существующей
+записи. Введите адрес и токен. Проверьте прежний UUID и новый адрес RNS
+и подтвердите переход. Сохранятся разрешённые чаты, устройства, сущности
+уведомлений и ссылки на них в автоматизациях.
+
+Подтверждение доступно, когда ядро связывает прежний UUID с тем же аккаунтом
+и возвращает его в `/me` как `legacy_peer_id` вместе с полным `peer_key`.
+Если подтверждения нет, проверьте, что Bot API использует прежнюю базу
+и актуальное ядро. Автоматического переноса на другого бота нет.
 
 Подготовлен `hacs.json`: после публикации этого подпроекта в отдельном GitHub
 репозитории его можно добавить в HACS как пользовательский репозиторий типа
