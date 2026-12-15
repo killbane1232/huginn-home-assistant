@@ -79,6 +79,8 @@ class HuginnConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     async_get_clientsession(self.hass), data[CONF_URL], data[CONF_API_KEY]
                 )
                 identity = await client.get_me()
+                if key := identity.get(CONF_PEER_KEY):
+                    data[CONF_PEER_KEY] = key
             except ValueError:
                 errors["base"] = "invalid_config"
             except HuginnAuthError:

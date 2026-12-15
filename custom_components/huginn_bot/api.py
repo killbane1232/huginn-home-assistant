@@ -5,7 +5,7 @@ from typing import Any
 from aiohttp import ClientError, ClientSession, ClientTimeout
 from yarl import URL
 
-from .const import POLL_TIMEOUT, REQUEST_TIMEOUT
+from .const import CONF_PEER_KEY, POLL_TIMEOUT, REQUEST_TIMEOUT
 
 
 class HuginnError(Exception):
@@ -70,9 +70,10 @@ class HuginnClient:
     async def get_me(self) -> dict[str, Any]:
         """Return the persistent bot identity."""
         result = await self._request("GET", "me")
-        if any(
-            not isinstance(result.get(key), str) or not result[key] for key in ("id", "username")
-        ):
+        fields = ["id", "username"]
+        if CONF_PEER_KEY in result:
+            fields.append(CONF_PEER_KEY)
+        if any(not isinstance(result.get(key), str) or not result[key] for key in fields):
             raise HuginnError("Invalid Huginn bot identity")
         return result
 
