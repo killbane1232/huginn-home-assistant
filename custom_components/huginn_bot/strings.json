@@ -24,6 +24,10 @@
           "url": "Huginn Bot API URL",
           "api_key": "Bot API token"
         }
+      },
+      "confirm_rns": {
+        "title": "Confirm the move to RNS",
+        "description": "The Bot API linked device {previous} to RNS address {current}. Confirm only if you upgraded this bot with its original database. Your allowed chats, devices and entities will be preserved."
       }
     },
     "error": {
@@ -35,7 +39,8 @@
       "already_configured": "This bot is already configured.",
       "wrong_account": "This endpoint belongs to a different bot. Add it as a new integration.",
       "reauth_successful": "Credentials updated.",
-      "reconfigure_successful": "Connection updated."
+      "reconfigure_successful": "Connection updated.",
+      "reconfigure_rns": "This bot moved to RNS. Choose Reconfigure on the existing integration to confirm its new device address."
     }
   },
   "options": {
@@ -50,6 +55,11 @@
     },
     "error": {
       "invalid_chats": "Add at least one nonempty chat ID."
+    }
+  },
+  "exceptions": {
+    "confirm_rns": {
+      "message": "This bot moved to RNS. Choose Reconfigure on the existing integration to confirm its new device address."
     }
   }
 }

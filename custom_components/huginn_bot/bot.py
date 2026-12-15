@@ -2,18 +2,56 @@
 
 import asyncio
 import logging
+import re
+from base64 import b64decode
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .api import HuginnAuthError, HuginnClient, HuginnError
-from .const import DEDUPLICATION_SIZE, EVENT_COMMAND, EVENT_TEXT, MAX_BACKOFF
+from .const import (
+    CONF_LEGACY_PEER_ID,
+    CONF_PEER_KEY,
+    DEDUPLICATION_SIZE,
+    EVENT_COMMAND,
+    EVENT_TEXT,
+    MAX_BACKOFF,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def matches_bot(entry: ConfigEntry, identity: dict[str, Any]) -> bool:
+    """Keep the original account key pinned after a confirmed RNS upgrade."""
+    return identity["id"] == entry.unique_id and (
+        CONF_PEER_KEY not in entry.data or entry.data[CONF_PEER_KEY] == identity.get(CONF_PEER_KEY)
+    )
+
+
+def is_rns_upgrade(entry: ConfigEntry, identity: dict[str, Any]) -> bool:
+    """Accept only a previous device UUID linked to this account by the core."""
+    previous = entry.unique_id
+    key = identity.get(CONF_PEER_KEY)
+    if (
+        not previous
+        or identity.get(CONF_LEGACY_PEER_ID) != previous
+        or not re.fullmatch("[0-9a-f]{32}", identity["id"])
+        or identity["id"] != identity.get("peer_id")
+        or not isinstance(key, str)
+        or not key.startswith(identity["username"] + ":")
+        or entry.data.get(CONF_PEER_KEY, key) != key
+    ):
+        return False
+    try:
+        signature = b64decode(key.removeprefix(identity["username"] + ":"), validate=True)
+        return str(UUID(previous)) == previous and len(signature) == 32
+    except ValueError:
+        return False
 
 
 @dataclass

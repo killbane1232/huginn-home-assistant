@@ -10,8 +10,8 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import HuginnAuthError, HuginnClient, HuginnError, normalize_url
-from .bot import HuginnConfigEntry
-from .const import CONF_ALLOWED_CHAT_IDS, DOMAIN
+from .bot import HuginnConfigEntry, is_rns_upgrade, matches_bot
+from .const import CONF_ALLOWED_CHAT_IDS, CONF_LEGACY_PEER_ID, CONF_PEER_KEY, DOMAIN
 
 
 def chat_ids(value: Any) -> list[str]:
@@ -52,6 +52,7 @@ class HuginnConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure a Huginn bot by its persistent core ID."""
 
     VERSION = 1
+    _upgrade: dict[str, str]
 
     async def _connection_step(
         self, step_id: str, user_input: dict[str, Any] | None = None
@@ -87,7 +88,17 @@ class HuginnConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 await self.async_set_unique_id(identity["id"])
                 if entry is not None:
-                    if identity["id"] != entry.unique_id:
+                    if is_rns_upgrade(entry, identity):
+                        if step_id != "reconfigure":
+                            return self.async_abort(reason="reconfigure_rns")
+                        self._abort_if_unique_id_configured()
+                        self._upgrade = {
+                            **data,
+                            CONF_LEGACY_PEER_ID: entry.unique_id,
+                            CONF_PEER_KEY: identity[CONF_PEER_KEY],
+                        }
+                        return await self.async_step_confirm_rns()
+                    if not matches_bot(entry, identity):
                         return self.async_abort(reason="wrong_account")
                     return self.async_update_reload_and_abort(
                         entry,
@@ -97,6 +108,8 @@ class HuginnConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         else "reconfigure_successful",
                     )
                 self._abort_if_unique_id_configured()
+                if any(is_rns_upgrade(old, identity) for old in self._async_current_entries()):
+                    return self.async_abort(reason="reconfigure_rns")
                 return self.async_create_entry(title=f"Huginn {identity['username']}", data=data)
         schema = connection_schema(defaults)
         if entry is None:
@@ -114,6 +127,52 @@ class HuginnConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         """Change the address or token, preserving the bot identity."""
         return await self._connection_step("reconfigure", user_input)
+
+    async def async_step_confirm_rns(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Only change the device address after explicit confirmation and a fresh check."""
+        entry = self._get_reconfigure_entry()
+        data = self._upgrade
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            client = HuginnClient(
+                async_get_clientsession(self.hass), data[CONF_URL], data[CONF_API_KEY]
+            )
+            try:
+                identity = await client.get_me()
+            except HuginnAuthError:
+                return self.async_show_form(
+                    step_id="reconfigure",
+                    data_schema=connection_schema(data),
+                    errors={"base": "invalid_auth"},
+                )
+            except HuginnError:
+                errors["base"] = "cannot_connect"
+            else:
+                if (
+                    not is_rns_upgrade(entry, identity)
+                    or entry.unique_id != data[CONF_LEGACY_PEER_ID]
+                    or identity["id"] != self.unique_id
+                    or identity[CONF_PEER_KEY] != data[CONF_PEER_KEY]
+                ):
+                    return self.async_abort(reason="wrong_account")
+                self._abort_if_unique_id_configured()
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=self.unique_id,
+                    data_updates=data,
+                    reason="reconfigure_successful",
+                )
+        return self.async_show_form(
+            step_id="confirm_rns",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "previous": data[CONF_LEGACY_PEER_ID],
+                "current": self.unique_id,
+            },
+            errors=errors,
+        )
 
     async def async_step_reauth(
         self, entry_data: dict[str, Any]
