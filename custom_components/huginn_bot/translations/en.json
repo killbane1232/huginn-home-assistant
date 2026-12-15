@@ -13,6 +13,7 @@
       },
       "reauth_confirm": {
         "title": "Update Huginn credentials",
+        "description": "Enter the URL and token of the original bot. If the account changed, add the new bot separately.",
         "data": {
           "url": "Huginn Bot API URL",
           "api_key": "Bot API token"

@@ -111,3 +111,34 @@ async def test_poll_cancellation(bot, client):
     client.get_update.side_effect = asyncio.CancelledError()
     with pytest.raises(asyncio.CancelledError):
         await bot.async_poll()
+
+
+@pytest.mark.parametrize("first_result", [HuginnError(), message()])
+async def test_bot_replaced_after_outage_or_during_poll(hass, bot, client, first_result):
+    client.get_me.side_effect = [IDENTITY, {**IDENTITY, "id": "different"}]
+    client.get_update.side_effect = [first_result, message()]
+    with (
+        patch("custom_components.huginn_bot.bot.asyncio.sleep", new_callable=AsyncMock),
+        patch("homeassistant.config_entries.ConfigEntry.async_start_reauth") as reauth,
+        patch("homeassistant.core.EventBus.async_fire") as fire,
+    ):
+        await bot.async_poll()
+        client.get_update.assert_awaited_once()
+        fire.assert_not_called()
+        with pytest.raises(HomeAssistantError, match="account changed"):
+            await bot.async_send_message(["alice:key"], "hello")
+        client.send_message.assert_not_awaited()
+        reauth.assert_called_once_with(hass)
+
+
+async def test_transient_identity_check_preserves_pending_event(bot, client):
+    client.get_me.side_effect = [IDENTITY, HuginnError(), IDENTITY]
+    client.get_update.side_effect = [message(), asyncio.CancelledError()]
+    with (
+        patch("custom_components.huginn_bot.bot.asyncio.sleep", new_callable=AsyncMock) as sleep,
+        patch("homeassistant.core.EventBus.async_fire") as fire,
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await bot.async_poll()
+    sleep.assert_awaited_once_with(1)
+    fire.assert_called_once()

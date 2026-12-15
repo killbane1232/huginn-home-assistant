@@ -4,13 +4,37 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.huginn_bot.api import HuginnAuthError, HuginnError
 from custom_components.huginn_bot.const import DOMAIN
 
 from .conftest import CONFIG, IDENTITY
+
+
+async def test_changed_account_key_blocks_sends_until_reauth(hass, entry, client):
+    original = {**IDENTITY, "peer_key": "home-bot:first"}
+    client.get_me.return_value = original
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.data["peer_key"] == original["peer_key"]
+    client.get_me.return_value = {**IDENTITY, "peer_key": "home-bot:second"}
+    with pytest.raises(HomeAssistantError, match="account changed"):
+        await entry.runtime_data.async_send_message(["alice:key"], "hello")
+    await hass.async_block_till_done()
+    client.send_message.assert_not_awaited()
+    (flow,) = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert flow["step_id"] == "reauth_confirm"
+    client.get_me.return_value = original
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {"url": CONFIG["url"], "api_key": CONFIG["api_key"]}
+    )
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    await entry.runtime_data.async_send_message(["alice:key"], "hello")
+    client.send_message.assert_awaited_once_with("alice:key", "hello")
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_setup_notify_send_and_unload(hass, entry, client):

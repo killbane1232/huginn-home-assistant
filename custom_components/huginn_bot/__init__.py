@@ -16,7 +16,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .api import HuginnAuthError, HuginnClient, HuginnError
 from .bot import HuginnBot, HuginnConfigEntry, is_rns_upgrade, matches_bot
-from .const import CONF_ALLOWED_CHAT_IDS, DOMAIN, SERVICE_SEND_MESSAGE
+from .const import CONF_ALLOWED_CHAT_IDS, CONF_PEER_KEY, DOMAIN, SERVICE_SEND_MESSAGE
 
 PLATFORMS = [Platform.NOTIFY]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -71,6 +71,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HuginnConfigEntry) -> bo
         raise ConfigEntryError(translation_domain=DOMAIN, translation_key="confirm_rns")
     if not matches_bot(entry, identity):
         raise ConfigEntryError("The endpoint now belongs to a different Huginn bot")
+    # Older entries pinned only the device ID. Keep the account key once available.
+    if CONF_PEER_KEY not in entry.data and (key := identity.get(CONF_PEER_KEY)):
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_PEER_KEY: key})
     entry.runtime_data = bot = HuginnBot(
         hass,
         entry,

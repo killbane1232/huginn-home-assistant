@@ -27,7 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def matches_bot(entry: ConfigEntry, identity: dict[str, Any]) -> bool:
-    """Keep the original account key pinned after a confirmed RNS upgrade."""
+    """Keep both the device ID and the original account key pinned when available."""
     return identity["id"] == entry.unique_id and (
         CONF_PEER_KEY not in entry.data or entry.data[CONF_PEER_KEY] == identity.get(CONF_PEER_KEY)
     )
@@ -66,6 +66,21 @@ class HuginnBot:
 
     def __post_init__(self) -> None:
         self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
+        self._account_changed = False
+
+    async def _check_account(self) -> bool:
+        """Stop both directions until a fresh setup verifies the original bot."""
+        if self._account_changed:
+            return False
+        current = await self.client.get_me()
+        if self._account_changed:  # A concurrent send or poll detected a mismatch.
+            return False
+        if matches_bot(self.entry, current):
+            return True
+        self._account_changed = True
+        _LOGGER.error("Huginn Bot API account changed. Reconfigure the original bot to resume")
+        self.entry.async_start_reauth(self.hass)
+        return False
 
     async def async_send_message(
         self, chat_ids: list[str], message: str, title: str | None = None
@@ -76,6 +91,8 @@ class HuginnBot:
         text = f"{title}\n\n{message}" if title else message
         try:
             for chat_id in dict.fromkeys(chat_ids):
+                if not await self._check_account():
+                    raise HomeAssistantError("Huginn account changed. Reconfigure the original bot")
                 await self.client.send_message(chat_id, text)
         except HuginnAuthError:
             self.entry.async_start_reauth(self.hass)
@@ -134,9 +151,17 @@ class HuginnBot:
         """Poll until unloaded; back off on outages and request reauth on 401."""
         delay = 1
         unavailable = False
+        pending = None
         while True:
             try:
-                event = await self.client.get_update()
+                # Check before consuming another event and before dispatching the
+                # previous one. Retain it if the identity check temporarily fails.
+                if not await self._check_account():
+                    return
+                if pending is not None:
+                    self._handle_event(pending)
+                    pending = None
+                pending = await self.client.get_update()
             except HuginnAuthError:
                 self.entry.async_start_reauth(self.hass)
                 return
@@ -151,8 +176,6 @@ class HuginnBot:
                 _LOGGER.info("Huginn Bot API connection restored")
                 unavailable = False
             delay = 1
-            if event is not None:
-                self._handle_event(event)
 
 
 type HuginnConfigEntry = ConfigEntry[HuginnBot]

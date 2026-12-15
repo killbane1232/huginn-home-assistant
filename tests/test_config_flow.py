@@ -12,7 +12,9 @@ from custom_components.huginn_bot.const import DOMAIN
 from .conftest import CONFIG, IDENTITY
 
 
-async def test_user_flow(hass, client):
+@pytest.mark.parametrize("account", [{}, {"peer_key": "home-bot:first"}])
+async def test_user_flow(hass, client, account):
+    client.get_me.return_value = {**IDENTITY, **account}
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
@@ -22,7 +24,7 @@ async def test_user_flow(hass, client):
         )
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"] == CONFIG
+    assert result["data"] == {**CONFIG, **account}
     assert result["result"].unique_id == IDENTITY["id"]
 
 
